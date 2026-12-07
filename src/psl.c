@@ -544,7 +544,8 @@ static enum punycode_status punycode_encode(
 			}
 		}
 
-		++delta, ++n;
+		++delta;
+		++n;
 	}
 
 	*output_length = out;
