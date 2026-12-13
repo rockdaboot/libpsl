@@ -895,13 +895,9 @@ static int lookup_suffix(const psl_ctx_t *psl, const char *label, size_t length,
 		size_t dafsa_size = psl == &builtin_psl ? sizeof(kDafsa) : psl->dafsa_size;
 		const unsigned char *dafsa = psl == &builtin_psl ? kDafsa : psl->dafsa;
 		int rc = LookupStringInFixedSet(dafsa, dafsa_size, suffix.label, suffix.length);
-		if (rc != -1) {
-			/* check for correct rule type */
-			if (type == PSL_TYPE_ICANN && !(rc & PRIV_PSL_FLAG_ICANN))
-				return 0;
-			else if (type == PSL_TYPE_PRIVATE && !(rc & PRIV_PSL_FLAG_PRIVATE))
-				return 0;
-
+		if (rc != -1 &&
+		    !(type == PSL_TYPE_ICANN && !(rc & PRIV_PSL_FLAG_ICANN)) &&
+		    !(type == PSL_TYPE_PRIVATE && !(rc & PRIV_PSL_FLAG_PRIVATE))) {
 			if (rc & PRIV_PSL_FLAG_EXCEPTION)
 				return 0;
 
@@ -909,6 +905,7 @@ static int lookup_suffix(const psl_ctx_t *psl, const char *label, size_t length,
 			/* definitely a match, no matter if the found rule is a wildcard or not */
 			return 1;
 		}
+		/* exact match in another section: fall through to the wildcard parent check */
 		if ((p = memchr(suffix.label, '.', suffix.length))) {
 			suffix.length -= p + 1 - suffix.label;
 			suffix.label = p + 1;
@@ -934,13 +931,9 @@ static int lookup_suffix(const psl_ctx_t *psl, const char *label, size_t length,
 
 		rule = vector_get(psl->suffixes, vector_find(psl->suffixes, &suffix));
 
-		if (rule) {
-			/* check for correct rule type */
-			if (type == PSL_TYPE_ICANN && !(rule->flags & PRIV_PSL_FLAG_ICANN))
-				return 0;
-			else if (type == PSL_TYPE_PRIVATE && !(rule->flags & PRIV_PSL_FLAG_PRIVATE))
-				return 0;
-
+		if (rule &&
+		    !(type == PSL_TYPE_ICANN && !(rule->flags & PRIV_PSL_FLAG_ICANN)) &&
+		    !(type == PSL_TYPE_PRIVATE && !(rule->flags & PRIV_PSL_FLAG_PRIVATE))) {
 			if (rule->flags & PRIV_PSL_FLAG_EXCEPTION)
 				return 0;
 
@@ -948,6 +941,7 @@ static int lookup_suffix(const psl_ctx_t *psl, const char *label, size_t length,
 			/* definitely a match, no matter if the found rule is a wildcard or not */
 			return 1;
 		}
+		/* exact match in another section: fall through to the wildcard parent check */
 
 		if ((p = memchr(suffix.label, '.', suffix.length))) {
 			suffix.length -= p + 1 - suffix.label;
