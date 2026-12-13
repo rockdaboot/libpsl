@@ -846,27 +846,34 @@ cleanup:
 	return ret;
 }
 
-static void add_punycode_if_needed(psl_idna_t *idna, psl_vector_t *v, psl_entry_t *e)
+static int add_punycode_if_needed(psl_idna_t *idna, psl_vector_t *v, psl_entry_t *e)
 {
 	char *lookupname;
 
 	if (str_is_ascii(e->label_buf))
-		return;
+		return 0;
 
 	if (psl_idna_toASCII(idna, e->label_buf, &lookupname) == 0) {
 		if (strcmp(e->label_buf, lookupname)) {
 			psl_entry_t suffix, *suffixp;
 
 			/* fprintf(stderr, "toASCII '%s' -> '%s'\n", e->label_buf, lookupname); */
-			if (suffix_init(&suffix, lookupname, strlen(lookupname)) == 0) {
-				suffix.flags = e->flags;
-				if ((suffixp = vector_get(v, vector_add(v, &suffix))))
-					suffixp->label = suffixp->label_buf; /* set label to changed address */
+			if (suffix_init(&suffix, lookupname, strlen(lookupname)) != 0) {
+				free(lookupname);
+				return -1;
 			}
+			suffix.flags = e->flags;
+			if (!(suffixp = vector_get(v, vector_add(v, &suffix)))) {
+				free(lookupname);
+				return -1;
+			}
+			suffixp->label = suffixp->label_buf; /* set label to changed address */
 		} /* else ignore */
 
 		free(lookupname);
 	}
+
+	return 0;
 }
 
 /* prototypes */
@@ -1367,12 +1374,19 @@ psl_ctx_t *psl_load_fp(FILE *fp)
 			psl->nsuffixes++;
 		}
 
-		if (suffix_init(&suffix, p, linep - p) == 0) {
-			/* the vector isn't sorted yet, duplicates are merged after sorting */
-			if ((suffixp = vector_get(psl->suffixes, vector_add(psl->suffixes, &suffix)))) {
-				suffixp->label = suffixp->label_buf; /* set label to changed address */
-				add_punycode_if_needed(idna, psl->suffixes, suffixp);
-			}
+		if (suffix_init(&suffix, p, linep - p) != 0) {
+			psl_idna_close(idna);
+			goto fail;
+		}
+		/* the vector isn't sorted yet, duplicates are merged after sorting */
+		if (!(suffixp = vector_get(psl->suffixes, vector_add(psl->suffixes, &suffix)))) {
+			psl_idna_close(idna);
+			goto fail;
+		}
+		suffixp->label = suffixp->label_buf; /* set label to changed address */
+		if (add_punycode_if_needed(idna, psl->suffixes, suffixp) != 0) {
+			psl_idna_close(idna);
+			goto fail;
 		}
 	} while ((linep = fgets(buf, sizeof(buf), fp)));
 
