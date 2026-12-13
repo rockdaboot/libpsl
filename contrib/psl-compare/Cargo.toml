@@ -1,0 +1,9 @@
+[package]
+name = "psl-compare"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+publicsuffix = { version = "2.3", features = ["std"] }
+psl = "2.1"
