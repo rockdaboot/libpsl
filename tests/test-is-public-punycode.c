@@ -228,6 +228,30 @@ static void test_psl_long_rule(void)
 		psl_free(psl);
 	} else
 		ok++;
+
+	/* a rule that fits the line buffer but not label_buf must also fail the load */
+	fp = tmpfile();
+	if (!fp) {
+		printf("tmpfile() failed\n");
+		failed++;
+		return;
+	}
+
+	for (it = 0; it < 126; it++)
+		fputc('x', fp);
+	fputs(".tst\n", fp);
+
+	rewind(fp);
+	psl = psl_load_fp(fp);
+
+	fclose(fp);
+
+	if (psl) {
+		printf("psl_load_fp() silently dropped a rule that does not fit label_buf\n");
+		failed++;
+		psl_free(psl);
+	} else
+		ok++;
 }
 
 static void test_psl_long_lines(void)
