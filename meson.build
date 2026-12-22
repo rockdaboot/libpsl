@@ -3,7 +3,6 @@ project('libpsl', 'c',
   meson_version : '>=0.60.0')
 
 cc = meson.get_compiler('c')
-build_cc = meson.get_compiler('c', native : true)
 
 enable_runtime = get_option('runtime')
 enable_builtin = get_option('builtin')
@@ -179,8 +178,18 @@ int main(void) {
     return 0;
 }
 '''
-copyright_cmd = build_cc.run(copyright_prog)
-copyright_date = copyright_cmd.stdout().strip()
+if add_languages('c', native : true, required : false)
+  build_cc = meson.get_compiler('c', native : true)
+  copyright_date = build_cc.run(copyright_prog).stdout().strip()
+else
+  # Cross build without a compiler for the build machine, e.g. MSVC on x64 set up for ARM64
+  copyright_script = '''
+import os, time
+epoch = int(os.environ.get("SOURCE_DATE_EPOCH", time.time()))
+print(time.strftime("%B %Y", time.gmtime(epoch)))
+'''
+  copyright_date = run_command(python, '-c', copyright_script, check : true).stdout().strip()
+endif
 _cdata.set('COPYRIGHT_MONTH', copyright_date.split()[0])
 _cdata.set('COPYRIGHT_YEAR', copyright_date.split()[1])
 
