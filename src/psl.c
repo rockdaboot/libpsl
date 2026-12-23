@@ -65,7 +65,8 @@ typedef SSIZE_T ssize_t;
 #include <ctype.h>
 #include <time.h>
 #include <errno.h>
-#include <limits.h> /* for UINT_MAX */
+#include <limits.h> /* for UINT_MAX, INT_MAX */
+#include <stdint.h> /* for SIZE_MAX */
 
 #ifdef HAVE_NL_LANGINFO
 # include <langinfo.h>
@@ -259,7 +260,16 @@ static int vector_add(psl_vector_t *v, const psl_entry_t *elem)
 		memcpy(elemp, elem, sizeof(psl_entry_t));
 
 		if (v->max == v->cur) {
-			void *m = realloc(v->entry, v->max * 2 * sizeof(psl_entry_t *));
+			void *m;
+
+			/* doubling v->max must not overflow int or the byte count */
+			if (v->max > INT_MAX / 2
+			    || (size_t) v->max > SIZE_MAX / (2 * sizeof(psl_entry_t *))) {
+				free(elemp);
+				return -1;
+			}
+
+			m = realloc(v->entry, (size_t) v->max * 2 * sizeof(psl_entry_t *));
 
 			if (m) {
 				v->entry = m;
@@ -1273,7 +1283,12 @@ psl_ctx_t *psl_load_fp(FILE *fp)
 		while ((n = fread(psl->dafsa + len, 1, size - len, fp)) > 0) {
 			len += n;
 			if (len >= size) {
-				if (!(m = realloc(psl->dafsa, size *= 2)))
+				/* doubling size must not overflow size_t */
+				if (size > SIZE_MAX / 2)
+					goto fail;
+
+				size *= 2;
+				if (!(m = realloc(psl->dafsa, size)))
 					goto fail;
 				psl->dafsa = m;
 			}
