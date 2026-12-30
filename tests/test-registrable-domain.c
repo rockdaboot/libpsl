@@ -69,6 +69,43 @@ static void test_iso(const psl_ctx_t *psl, const char *domain, const char *expec
 	testx(psl, domain, "iso-8859-15", "de", expected_result);
 }
 
+static void test_deep_wildcards(void)
+{
+	static const char * const domains[] = {
+		"probe.wildcard.001.test.code-builder-stg.platform.salesforce.com",
+		"probe.wildcard.airflow.cn-north-1.on.amazonwebservices.com.cn",
+		"probe.wildcard.airflow.cn-northwest-1.on.amazonwebservices.com.cn",
+	};
+	unsigned it;
+	psl_ctx_t *psl;
+	FILE *fp = tmpfile();
+
+	if (!fp) {
+		perror("tmpfile");
+		failed++;
+		return;
+	}
+
+	/* Keep these rules independent of changes to the built-in list. */
+	fputs("*.001.test.code-builder-stg.platform.salesforce.com\n"
+	      "*.airflow.cn-north-1.on.amazonwebservices.com.cn\n"
+	      "*.airflow.cn-northwest-1.on.amazonwebservices.com.cn\n", fp);
+	rewind(fp);
+	psl = psl_load_fp(fp);
+	fclose(fp);
+	if (!psl) {
+		printf("loading wildcard rules failed\n");
+		failed++;
+		return;
+	}
+
+	/* The lookup must retain "probe" before each seven-label public suffix. */
+	for (it = 0; it < sizeof(domains) / sizeof(domains[0]); it++)
+		test(psl, domains[it], domains[it]);
+
+	psl_free(psl);
+}
+
 static void test_psl(void)
 {
 	FILE *fp;
@@ -191,6 +228,7 @@ int main(int argc, const char * const *argv)
 	}
 
 	test_psl();
+	test_deep_wildcards();
 	
 	if (failed) {
 		printf("Summary: %d out of %d tests failed\n", failed, ok + failed);
