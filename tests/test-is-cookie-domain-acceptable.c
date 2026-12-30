@@ -63,6 +63,14 @@ static void test_psl(void)
 		{ "192.1.123.2", "192.1.123.2", 1 }, /* IPv4 address, full match */
 		{ "192.1.123.2.", "1.123.2.", 0 }, /* IPv4 address with trailing dot, partial match */
 		{ "192.1.123.2.", "192.1.123.2.", 1 }, /* IPv4 address with trailing dot, full match */
+	{ "127.0.1", "0.1", 0 }, /* inet_aton() a.b.c form, partial match */
+	{ "127.0.1", "127.0.1", 1 }, /* inet_aton() a.b.c form, exact match */
+	{ "127.0.1.", "0.1.", 0 }, /* inet_aton() a.b.c form with trailing dot, partial match */
+	{ "127.1", "1", 0 }, /* inet_aton() a.b form, partial match */
+	{ "127.1", "127.1", 1 }, /* inet_aton() a.b form, exact match */
+	{ "2130706433", "2130706433", 1 }, /* inet_aton() a form, exact match */
+	{ "0x7f.0.0.1", "0.0.1", 0 }, /* hexadecimal part, partial match */
+	{ "0177.0.0.1", "0.0.1", 0 }, /* octal part, partial match */
 		{ "::1", "::1", 1 }, /* IPv6 address, full match */
 		{ "2a00:1450:4013:c01::8b", ":1450:4013:c01::8b", 0 }, /* IPv6 address, partial match */
 		{ "::ffff:192.1.123.2", "::ffff:192.1.123.2", 1 }, /* IPv6 address dotted-quad, full match */
