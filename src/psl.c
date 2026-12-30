@@ -1647,40 +1647,72 @@ int psl_check_version_number(int version)
 	return PSL_VERSION_NUMBER;
 }
 /*
- * Return true if 'src' is a valid dotted quad, else false.
- * Assume that characters '0'..'9' have consecutive byte values.
- * credit:
- *	  inspired by Paul Vixie
+ * Return true if 'src' is an IPv4 address in any inet_aton() form,
+ * else false.
  */
 static int is_ip4(const char *s)
 {
-	int i, n;
-	unsigned char c;
+	/* inet_aton() forms: a, a.b, a.b.c and a.b.c.d, with decimal,
+	 * octal (leading 0) or hexadecimal (leading 0x) parts. A trailing
+	 * dot is allowed, as it was for a dotted quad. */
+	static const unsigned long last_max[] = {
+		0xffffffffUL, 0xffffffUL, 0xffffUL, 0xffUL
+	};
+	unsigned long parts[4];
+	int i, nparts = 0;
 
-	for (i = 0; i < 4; i++) {
-		if (!(c = *s++) || c < '0' || c > '9')
+	if (!s || !*s)
+		return 0;
+
+	for (;;) {
+		unsigned long value = 0;
+		int base = 10, digits = 0;
+
+		if (nparts == 4)
 			return 0;
+		if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+			base = 16;
+			s += 2;
+		} else if (s[0] == '0' && s[1] >= '0' && s[1] <= '9')
+			base = 8;
+		for (;; s++) {
+			int digit;
 
-		n = c - '0';
-		if ((c = *s++) && c >= '0' && c <= '9') {
-			n = n * 10 + c - '0';
-			if ((c = *s++) && c >= '0' && c <= '9') {
-				n = n * 10 + c - '0';
-				if ((c = *s++) && c >= '0' && c <= '9') {
-					n = n * 10 + c - '0';
-					c = *s++;
-				}
-			}
+			if (*s >= '0' && *s <= '9')
+				digit = *s - '0';
+			else if (base == 16 && *s >= 'a' && *s <= 'f')
+				digit = *s - 'a' + 10;
+			else if (base == 16 && *s >= 'A' && *s <= 'F')
+				digit = *s - 'A' + 10;
+			else
+				break;
+			if (digit >= base)
+				return 0;
+			if (value > (0xffffffffUL - (unsigned long)digit) / (unsigned long)base)
+				return 0;
+			value = value * (unsigned long)base + (unsigned long)digit;
+			digits++;
 		}
-
-		if (n > 255)
+		if (!digits)
 			return 0;
-
-		if (i < 3 && c != '.')
+		parts[nparts++] = value;
+		if (*s == '.' && s[1]) {
+			s++;
+			continue;
+		}
+		if (*s == '.')
+			s++;
+		break;
+	}
+	if (*s)
+		return 0;
+	/* All parts but the last are single bytes. The last part holds
+	 * the remaining bytes, so its range depends on the part count. */
+	for (i = 0; i + 1 < nparts; i++) {
+		if (parts[i] > 255)
 			return 0;
 	}
-
-	return !c;
+	return parts[nparts - 1] <= last_max[nparts - 1];
 }
 
 static int hexval(unsigned c)
