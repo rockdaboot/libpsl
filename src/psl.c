@@ -1279,6 +1279,9 @@ psl_ctx_t *psl_load_fp(FILE *fp)
 			}
 		}
 
+		if (ferror(fp))
+			goto fail;
+
 		/* release unused memory */
 		if ((m = realloc(psl->dafsa, len)))
 			psl->dafsa = m;
@@ -1375,6 +1378,11 @@ psl_ctx_t *psl_load_fp(FILE *fp)
 			}
 		}
 	} while ((linep = fgets(buf, sizeof(buf), fp)));
+
+	if (ferror(fp)) {
+		psl_idna_close(idna);
+		goto fail;
+	}
 
 	vector_sort(psl->suffixes);
 	suffix_merge_duplicates(psl->suffixes);
