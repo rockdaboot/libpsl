@@ -134,7 +134,7 @@ typedef struct {
 		label_buf[128];
 	const char *
 		label;
-	unsigned short
+	size_t
 		length;
 	unsigned char
 		nlabels, /* number of labels */
@@ -291,8 +291,8 @@ static int suffix_compare(const psl_entry_t *s1, const psl_entry_t *s2)
 	if ((n = s2->nlabels - s1->nlabels))
 		return n; /* most labels first */
 
-	if ((n = s1->length - s2->length))
-		return n;  /* shorter rules first */
+	if (s1->length != s2->length)
+		return s1->length < s2->length ? -1 : 1;  /* shorter rules first */
 
 	return strncmp(s1->label ? s1->label : s1->label_buf, s2->label ? s2->label : s2->label_buf, s1->length);
 }
@@ -344,7 +344,7 @@ static int suffix_init(psl_entry_t *suffix, const char *rule, size_t length)
 		return -1;
 	}
 
-	suffix->length = (unsigned char)length;
+	suffix->length = length;
 
 	suffix->nlabels = 1;
 

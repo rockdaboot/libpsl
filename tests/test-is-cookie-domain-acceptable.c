@@ -90,6 +90,39 @@ static void test_psl(void)
 		}
 	}
 
+	/* A label longer than 65535 bytes must not truncate the suffix
+	 * length: '<huge>.ck' is a public suffix via the '*.ck' wildcard
+	 * rule, so it must not be acceptable as a cookie domain. */
+	{
+		size_t label_len = 70000;
+		char *cookie_domain = malloc(label_len + sizeof(".ck"));
+		char *request_domain = malloc(label_len + sizeof("www..ck"));
+
+		if (cookie_domain && request_domain) {
+			int result;
+
+			memset(cookie_domain, 'a', label_len);
+			memcpy(cookie_domain + label_len, ".ck", sizeof(".ck"));
+			memcpy(request_domain, "www.", 4);
+			memset(request_domain + 4, 'a', label_len);
+			memcpy(request_domain + 4 + label_len, ".ck", sizeof(".ck"));
+
+			result = psl_is_cookie_domain_acceptable(psl, request_domain, cookie_domain);
+			if (result == 0) {
+				ok++;
+			} else {
+				failed++;
+				printf("psl_is_cookie_domain_acceptable(www.<70000-byte label>.ck, <70000-byte label>.ck)=%d (expected 0)\n",
+					result);
+			}
+		} else {
+			failed++;
+			printf("out of memory in long-label test\n");
+		}
+		free(cookie_domain);
+		free(request_domain);
+	}
+
 	/* do checks to cover more code paths in libpsl */
 	psl_is_cookie_domain_acceptable(NULL, "example.com", "example.com");
 
