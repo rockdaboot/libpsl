@@ -371,6 +371,48 @@ static void test_psl_dafsa_utf8_marker(void)
 	psl_free(psl);
 }
 
+/* exact match in another section must not hide a wildcard parent in the requested section */
+static void test_psl_section_wildcard_parent(void)
+{
+	psl_ctx_t *psl;
+	FILE *fp = tmpfile();
+	int result;
+
+	if (!fp) {
+		printf("tmpfile() failed\n");
+		failed++;
+		return;
+	}
+
+	fputs("// ===BEGIN ICANN DOMAINS===\nfoo.bar\n// ===END ICANN DOMAINS===\n", fp);
+	fputs("// ===BEGIN PRIVATE DOMAINS===\n*.bar\n// ===END PRIVATE DOMAINS===\n", fp);
+	rewind(fp);
+	psl = psl_load_fp(fp);
+	fclose(fp);
+
+	if (!psl) {
+		printf("loading section test PSL data failed\n");
+		failed++;
+		return;
+	}
+
+	if ((result = psl_is_public_suffix2(psl, "foo.bar", PSL_TYPE_PRIVATE)) == 1)
+		ok++;
+	else {
+		printf("psl_is_public_suffix2(foo.bar, PRIVATE)=%d (expected 1)\n", result);
+		failed++;
+	}
+
+	if ((result = psl_is_public_suffix2(psl, "foo.bar", PSL_TYPE_ICANN)) == 1)
+		ok++;
+	else {
+		printf("psl_is_public_suffix2(foo.bar, ICANN)=%d (expected 1)\n", result);
+		failed++;
+	}
+
+	psl_free(psl);
+}
+
 int main(int argc, const char * const *argv)
 {
 	/* if VALGRIND testing is enabled, we have to call ourselves with valgrind checking */
@@ -387,6 +429,7 @@ int main(int argc, const char * const *argv)
 	test_psl_long_lines();
 	test_psl_long_rule();
 	test_psl_dafsa_utf8_marker();
+	test_psl_section_wildcard_parent();
 
 	if (failed) {
 		printf("Summary: %d out of %d tests failed\n", failed, ok + failed);
