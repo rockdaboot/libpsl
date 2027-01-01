@@ -48,6 +48,12 @@ static void test_psl(void)
 		{ "www.example.com", "example.com", 1 },
 		{ "www.example.com", "com", 0 }, /* not accepted by normalization (PSL rule 'com') */
 		{ "www.example.com", "example.org", 0 },
+		{ "www.CO.UK", "CO.UK", 0 }, /* case must not bypass the public suffix check */
+		{ "www.GITHUB.IO", "GITHUB.IO", 0 },
+		{ "www.XXX.CK", "XXX.CK", 0 }, /* wildcard rule, uppercase */
+		{ "www.EDUC.AR", "EDUC.AR", 1 }, /* exception rule, uppercase */
+		{ "WWW.EXAMPLE.COM", "example.com", 1 },
+		{ "www.example.com", "EXAMPLE.COM", 1 },
 		{ "notsite.example", "site.example", 0 }, /* matching text must begin at a label boundary */
 		{ "www.sa.gov.au", "sa.gov.au", 0 }, /* not accepted by normalization  (PSL rule '*.ar') */
 		{ "www.educ.ar", "educ.ar", 1 }, /* PSL exception rule '!educ.ar' */

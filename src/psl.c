@@ -351,7 +351,9 @@ static int suffix_init(psl_entry_t *suffix, const char *rule, size_t length)
 	for (dst = suffix->label_buf, src = rule; *src;) {
 		if (*src == '.')
 			suffix->nlabels++;
-		*dst++ = *src++;
+		/* domain names are case-insensitive, store rules in lowercase */
+		*dst++ = (*src >= 'A' && *src <= 'Z') ? *src + ('a' - 'A') : *src;
+		src++;
 	}
 	*dst = 0;
 
@@ -878,6 +880,29 @@ static int lookup_suffix(const psl_ctx_t *psl, const char *label, size_t length,
 {
 	psl_entry_t suffix;
 	const char *p;
+	size_t it;
+
+	/* PSL data is lowercase and domain names are case-insensitive, so an
+	 * uppercase query must not miss the rule that rejects a cookie domain.
+	 * Non-ASCII input is normalized by the IDNA conversion in
+	 * is_public_suffix(), ASCII input never reaches that conversion. */
+	for (it = 0; it < length; it++) {
+		if (label[it] >= 'A' && label[it] <= 'Z') {
+			char *lower = malloc(length + 1);
+			int rc;
+
+			if (!lower)
+				return 1; /* fail closed, as psl_is_public_suffix() does without a context */
+
+			for (it = 0; it < length; it++)
+				lower[it] = (label[it] >= 'A' && label[it] <= 'Z') ? label[it] + ('a' - 'A') : label[it];
+			lower[length] = 0;
+
+			rc = lookup_suffix(psl, lower, length, type);
+			free(lower);
+			return rc;
+		}
+	}
 
 	suffix.label = label;
 	suffix.length = length;
@@ -1762,6 +1787,19 @@ static int isip(const char *hostname)
 	return is_ip4(hostname) || is_ip6(hostname);
 }
 
+static int ascii_case_equal(const char *s1, const char *s2)
+{
+	for (; *s1 && *s2; s1++, s2++) {
+		char c1 = (*s1 >= 'A' && *s1 <= 'Z') ? *s1 + ('a' - 'A') : *s1;
+		char c2 = (*s2 >= 'A' && *s2 <= 'Z') ? *s2 + ('a' - 'A') : *s2;
+
+		if (c1 != c2)
+			return 0;
+	}
+
+	return *s1 == *s2;
+}
+
 /**
  * psl_is_cookie_domain_acceptable:
  * @psl: PSL context pointer
@@ -1801,7 +1839,7 @@ int psl_is_cookie_domain_acceptable(const psl_ctx_t *psl, const char *hostname, 
 	while (*cookie_domain == '.')
 		cookie_domain++;
 
-	if (!strcmp(hostname, cookie_domain))
+	if (ascii_case_equal(hostname, cookie_domain))
 		return 1; /* an exact match is acceptable (and pretty common) */
 
 	if (isip(hostname))
@@ -1814,7 +1852,7 @@ int psl_is_cookie_domain_acceptable(const psl_ctx_t *psl, const char *hostname, 
 		return 0; /* cookie_domain is too long */
 
 	p = hostname + hostname_length - cookie_domain_length;
-	if (!strcmp(p, cookie_domain) && p[-1] == '.') {
+	if (ascii_case_equal(p, cookie_domain) && p[-1] == '.') {
 		/* OK, cookie_domain matches, but it must be longer than the longest public suffix in 'hostname' */
 
 		if (!(p = psl_unregistrable_domain(psl, hostname)))

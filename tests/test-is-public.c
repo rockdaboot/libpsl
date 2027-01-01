@@ -41,6 +41,9 @@ static void test_psl(void)
 		{ "www.example.com", 0, 0 },
 		{ "com.ar", 1 , 1},
 		{ "co.uk", 1 , 1},
+		{ "CO.UK", 1 , 1}, /* domain names are case-insensitive */
+		{ "XXX.CK", 1 , 1}, /* wildcard rule, uppercase */
+		{ "WWW.CK", 0 , 0}, /* exception rule, uppercase */
 		{ "co.uk.", 1 , 1}, /* trailing dot must not matter */
 		{ "co.uk..", 0 , 0}, /* two trailing dots is an invalid domain */
 		{ "www.com.ar", 0, 0 },
@@ -193,6 +196,9 @@ static void test_psl_ascii_dafsa(void)
 		{ "www.\345\225\206\346\240\207.", 0 },
 		{ "\303\274.ck.", 1 }, /* xn--tda.ck., PSL wildcard rule '*.ck' */
 		{ "www.\303\274.ck.", 0 },
+		{ "CO.UK", 1 }, /* domain names are case-insensitive */
+		{ "XXX.CK", 1 },
+		{ "WWW.CK", 0 },
 #if defined(WITH_LIBIDN) || defined(WITH_LIBIDN2) || defined(WITH_LIBICU) || defined(WITH_LIBICUCORE) || defined(WITH_LIBICU_WIN)
 		{ "xxx.\302\255ck", 1 }, /* U+00AD (soft hyphen) is dropped by the IDNA mapping, so this is xxx.ck */
 		{ "www.xxx.\302\255ck", 0 },
