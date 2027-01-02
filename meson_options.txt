@@ -15,6 +15,10 @@ option('psl_file', type : 'string', value : '',
 option('psl_testfile', type : 'string', value : '',
   description : 'path to PSL test file')
 
+option('length_checks', type: 'boolean',
+  value : true,
+  description : 'Reject domains and labels that exceed the DNS length limits')
+
 option('docs', type: 'boolean', value: false,
   description: 'Build the API reference (requires gtk-doc)')
 

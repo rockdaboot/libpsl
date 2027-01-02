@@ -193,6 +193,26 @@ AS_IF([test "$enable_builtin" = "yes"], [
   AC_DEFINE([ENABLE_BUILTIN], [1], [Generate built-in PSL data])
 ])
 
+dnl Check for enable/disable the DNS length checks
+AC_ARG_ENABLE([length-checks], [
+  --enable-length-checks   Reject domains and labels that exceed the DNS length limits
+  --disable-length-checks  Accept domains and labels of any length
+], [
+  AS_IF(
+    [test "$enableval" = "yes"],
+    [enable_length_checks=yes],
+    [test "$enableval" = "no"],
+    [enable_length_checks=no],
+    [AC_MSG_ERROR([Unknown value $enableval])] )
+], [
+  dnl this is the default if neither --enable-length-checks nor --disable-length-checks were specified
+  enable_length_checks=yes
+])
+
+AS_IF([test "$enable_length_checks" = "no"], [
+  AC_DEFINE([PSL_NO_LENGTH_CHECKS], [1], [Do not check domain and label lengths])
+])
+
 dnl Global project-specific compiler and linker flags.
 dnl
 dnl We should not use plain *FLAGS since they belong to the user.
@@ -656,6 +676,7 @@ AC_MSG_NOTICE([Summary of build options:
   Libs:              ${LIBS}
   Runtime:           ${enable_runtime}
   Builtin:           ${enable_builtin}
+  Length checks:     ${enable_length_checks}
   PSL Dist File:     ${PSL_DISTFILE}
   PSL File:          ${PSL_FILE}
   PSL Test File:     ${PSL_TESTFILE}
