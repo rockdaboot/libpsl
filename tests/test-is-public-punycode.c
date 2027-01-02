@@ -371,6 +371,66 @@ static void test_psl_dafsa_utf8_marker(void)
 	psl_free(psl);
 }
 
+/* invalid UTF-8 (overlong forms, surrogates, code points above U+10FFFF)
+ * must not be converted to a punycode label that matches a rule */
+static void test_psl_invalid_utf8(void)
+{
+	static const struct test_data {
+		const char
+			*domain;
+		int
+			result;
+	} test_data[] = {
+		{ "\303\274.tst", 1 }, /* U+00FC, valid UTF-8 */
+		{ "xn--tda.tst", 1 }, /* its ACE form */
+		{ "\301\241.tst", 0 }, /* overlong encoding of 'a', would become xn--a-.tst */
+		{ "\300\257.tst", 0 }, /* overlong encoding of '/' */
+		{ "\340\200\257.tst", 0 }, /* overlong 3-byte form */
+		{ "\355\240\200.tst", 0 }, /* surrogate U+D800 */
+		{ "\360\200\200\257.tst", 0 }, /* overlong 4-byte form */
+		{ "\364\220\200\200.tst", 0 }, /* U+110000, above U+10FFFF */
+		{ "\365\200\200\200.tst", 0 }, /* invalid lead byte 0xF5 */
+	};
+	unsigned it;
+	psl_ctx_t *psl;
+	FILE *fp = tmpfile();
+
+	if (!fp) {
+		printf("tmpfile() failed\n");
+		failed++;
+		return;
+	}
+
+	fputs("// invalid UTF-8 checks, used by test-is-public-punycode.c\n", fp);
+	fputs("tst\n", fp);
+	fputs("\303\274.tst\n", fp);
+	fputs("xn--a-.tst\n", fp);
+
+	rewind(fp);
+	psl = psl_load_fp(fp);
+	fclose(fp);
+
+	if (!psl) {
+		printf("loading PSL data for invalid UTF-8 checks failed\n");
+		failed++;
+		return;
+	}
+
+	for (it = 0; it < countof(test_data); it++) {
+		const struct test_data *t = &test_data[it];
+		int result = psl_is_public_suffix(psl, t->domain);
+
+		if (result == t->result) {
+			ok++;
+		} else {
+			failed++;
+			printf("psl_is_public_suffix(%s)=%d (expected %d)\n", t->domain, result, t->result);
+		}
+	}
+
+	psl_free(psl);
+}
+
 int main(int argc, const char * const *argv)
 {
 	/* if VALGRIND testing is enabled, we have to call ourselves with valgrind checking */
@@ -387,6 +447,7 @@ int main(int argc, const char * const *argv)
 	test_psl_long_lines();
 	test_psl_long_rule();
 	test_psl_dafsa_utf8_marker();
+	test_psl_invalid_utf8();
 
 	if (failed) {
 		printf("Summary: %d out of %d tests failed\n", failed, ok + failed);
