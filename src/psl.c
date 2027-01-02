@@ -570,17 +570,21 @@ static ssize_t utf8_to_utf32(const char *in, size_t inlen, punycode_uint *out, s
 			out[n++] = *s;
 			s++;
 		} else if (inleft >= 2 && (*s & 0xE0) == 0xC0) /* 110xxxxx 10xxxxxx */ {
-			if ((s[1] & 0xC0) != 0x80)
+			if ((s[1] & 0xC0) != 0x80 || *s < 0xC2) /* continuation, overlong */
 				return -1;
 			out[n++] = ((*s & 0x1F) << 6) | (s[1] & 0x3F);
 			s += 2;
 		} else if (inleft >= 3 && (*s & 0xF0) == 0xE0) /* 1110xxxx 10xxxxxx 10xxxxxx */ {
-			if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80)
+			if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80
+				|| (*s == 0xE0 && s[1] < 0xA0) /* overlong */
+				|| (*s == 0xED && s[1] > 0x9F)) /* surrogate */
 				return -1;
 			out[n++] = ((*s & 0x0F) << 12) | ((s[1] & 0x3F) << 6) | (s[2] & 0x3F);
 			s += 3;
 		} else if (inleft >= 4 && (*s & 0xF8) == 0xF0) /* 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx */ {
-			if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80 || (s[3] & 0xC0) != 0x80)
+			if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80 || (s[3] & 0xC0) != 0x80
+				|| (*s == 0xF0 && s[1] < 0x90) /* overlong */
+				|| *s > 0xF4 || (*s == 0xF4 && s[1] > 0x8F)) /* above U+10FFFF */
 				return -1;
 			out[n++] = ((*s & 0x07) << 18) | ((s[1] & 0x3F) << 12) | ((s[2] & 0x3F) << 6) | (s[3] & 0x3F);
 			s += 4;
@@ -678,15 +682,19 @@ static int utf8_is_valid(const char *utf8)
 		if ((*s & 0x80) == 0) /* 0xxxxxxx ASCII char */
 			s++;
 		else if ((*s & 0xE0) == 0xC0) /* 110xxxxx 10xxxxxx */ {
-			if ((s[1] & 0xC0) != 0x80)
+			if ((s[1] & 0xC0) != 0x80 || *s < 0xC2) /* continuation, overlong */
 				return 0;
 			s += 2;
 		} else if ((*s & 0xF0) == 0xE0) /* 1110xxxx 10xxxxxx 10xxxxxx */ {
-			if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80)
+			if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80
+				|| (*s == 0xE0 && s[1] < 0xA0) /* overlong */
+				|| (*s == 0xED && s[1] > 0x9F)) /* surrogate */
 				return 0;
 			s += 3;
 		} else if ((*s & 0xF8) == 0xF0) /* 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx */ {
-			if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80 || (s[3] & 0xC0) != 0x80)
+			if ((s[1] & 0xC0) != 0x80 || (s[2] & 0xC0) != 0x80 || (s[3] & 0xC0) != 0x80
+				|| (*s == 0xF0 && s[1] < 0x90) /* overlong */
+				|| *s > 0xF4 || (*s == 0xF4 && s[1] > 0x8F)) /* above U+10FFFF */
 				return 0;
 			s += 4;
 		} else
