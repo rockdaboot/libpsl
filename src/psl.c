@@ -879,8 +879,10 @@ static int lookup_suffix(const psl_ctx_t *psl, const char *label, size_t length,
 	psl_entry_t suffix;
 	const char *p;
 
+	/* No rule is longer than label_buf, so a longer candidate can't match one exactly
+	 * (and its length would be truncated in suffix.length). */
 	suffix.label = label;
-	suffix.length = length;
+	suffix.length = length < sizeof(suffix.label_buf) ? length : 0;
 	suffix.nlabels = 1;
 
 	for (p = label; p < label + length; p++) {
@@ -894,7 +896,7 @@ static int lookup_suffix(const psl_ctx_t *psl, const char *label, size_t length,
 	if (psl == &builtin_psl || psl->dafsa) {
 		size_t dafsa_size = psl == &builtin_psl ? sizeof(kDafsa) : psl->dafsa_size;
 		const unsigned char *dafsa = psl == &builtin_psl ? kDafsa : psl->dafsa;
-		int rc = LookupStringInFixedSet(dafsa, dafsa_size, suffix.label, suffix.length);
+		int rc = suffix.length ? LookupStringInFixedSet(dafsa, dafsa_size, suffix.label, suffix.length) : -1;
 		if (rc != -1) {
 			/* check for correct rule type */
 			if (type == PSL_TYPE_ICANN && !(rc & PRIV_PSL_FLAG_ICANN))
@@ -909,12 +911,13 @@ static int lookup_suffix(const psl_ctx_t *psl, const char *label, size_t length,
 			/* definitely a match, no matter if the found rule is a wildcard or not */
 			return 1;
 		}
-		if ((p = memchr(suffix.label, '.', suffix.length))) {
-			suffix.length -= p + 1 - suffix.label;
+		if ((p = memchr(label, '.', length))) {
+			length -= p + 1 - label;
 			suffix.label = p + 1;
+			suffix.length = length < sizeof(suffix.label_buf) ? length : 0;
 			suffix.nlabels--;
 
-			rc = LookupStringInFixedSet(dafsa, dafsa_size, suffix.label, suffix.length);
+			rc = suffix.length ? LookupStringInFixedSet(dafsa, dafsa_size, suffix.label, suffix.length) : -1;
 			if (rc != -1) {
 				/* check for correct rule type */
 				if (type == PSL_TYPE_ICANN && !(rc & PRIV_PSL_FLAG_ICANN))
@@ -932,7 +935,7 @@ static int lookup_suffix(const psl_ctx_t *psl, const char *label, size_t length,
 		if (!rule || rule->nlabels < suffix.nlabels - 1)
 			return 0;
 
-		rule = vector_get(psl->suffixes, vector_find(psl->suffixes, &suffix));
+		rule = suffix.length ? vector_get(psl->suffixes, vector_find(psl->suffixes, &suffix)) : NULL;
 
 		if (rule) {
 			/* check for correct rule type */
@@ -949,12 +952,13 @@ static int lookup_suffix(const psl_ctx_t *psl, const char *label, size_t length,
 			return 1;
 		}
 
-		if ((p = memchr(suffix.label, '.', suffix.length))) {
-			suffix.length -= p + 1 - suffix.label;
+		if ((p = memchr(label, '.', length))) {
+			length -= p + 1 - label;
 			suffix.label = p + 1;
+			suffix.length = length < sizeof(suffix.label_buf) ? length : 0;
 			suffix.nlabels--;
 
-			rule = vector_get(psl->suffixes, vector_find(psl->suffixes, &suffix));
+			rule = suffix.length ? vector_get(psl->suffixes, vector_find(psl->suffixes, &suffix)) : NULL;
 
 			if (rule) {
 				/* check for correct rule type */
@@ -970,6 +974,56 @@ static int lookup_suffix(const psl_ctx_t *psl, const char *label, size_t length,
 	}
 
 	return 0;
+}
+
+/* Maximum length of a DNS label and of a domain name in presentation format,
+ * not counting a single trailing dot (RFC 1035, 2.3.4 and 3.1).
+ *
+ * The limits apply to the ASCII/ACE form. A 63 octet ACE label holds at most
+ * 59 code points, which can be 236 bytes of UTF-8, so checking a non-ASCII name
+ * byte-wise against 63/253 would reject valid IDNs. Such a name is checked
+ * against 4 times the limits instead.
+ *
+ * Define PSL_NO_LENGTH_CHECKS (configure: --disable-length-checks,
+ * meson: -Dlength_checks=false) to accept names of any length.
+ */
+#define MAX_LABEL_LENGTH 63
+#define MAX_DOMAIN_LENGTH 253
+#define UTF8_LENGTH_FACTOR 4
+
+static int domain_length_ok(const char *domain)
+{
+#ifdef PSL_NO_LENGTH_CHECKS
+	(void) domain;
+
+	return 1;
+#else
+	size_t max_label = MAX_LABEL_LENGTH, max_domain = MAX_DOMAIN_LENGTH;
+	size_t length = strlen(domain);
+	const char *p, *label;
+
+	if (!str_is_ascii(domain)) {
+		max_label *= UTF8_LENGTH_FACTOR;
+		max_domain *= UTF8_LENGTH_FACTOR;
+	}
+
+	/* a single trailing dot is not part of the name */
+	if (length > 0 && domain[length - 1] == '.')
+		length--;
+
+	if (length > max_domain)
+		return 0;
+
+	for (p = label = domain; p < domain + length; p++) {
+		if (*p == '.') {
+			if ((size_t) (p - label) > max_label)
+				return 0;
+			label = p + 1;
+		}
+	}
+
+	return (size_t) (p - label) <= max_label;
+#endif
 }
 
 static int is_public_suffix(const psl_ctx_t *psl, const char *domain, int type)
@@ -1039,13 +1093,17 @@ static int is_public_suffix(const psl_ctx_t *psl, const char *domain, int type)
  * @psl is a context returned by either psl_load_file(), psl_load_fp() or
  * psl_builtin().
  *
+ * Labels longer than 63 bytes and names longer than 253 bytes (4 times that for
+ * non-ASCII names) are rejected as invalid, unless the library was built with
+ * the length checks disabled.
+ *
  * Returns: 1 if domain is a public suffix, 0 if not.
  *
  * Since: 0.1
  */
 int psl_is_public_suffix(const psl_ctx_t *psl, const char *domain)
 {
-	if (!psl || !domain)
+	if (!psl || !domain || !domain_length_ok(domain))
 		return 1;
 
 	return is_public_suffix(psl, domain, PSL_TYPE_ANY);
@@ -1074,13 +1132,17 @@ int psl_is_public_suffix(const psl_ctx_t *psl, const char *domain)
  * @psl is a context returned by either psl_load_file(), psl_load_fp() or
  * psl_builtin().
  *
+ * Labels longer than 63 bytes and names longer than 253 bytes (4 times that for
+ * non-ASCII names) are rejected as invalid, unless the library was built with
+ * the length checks disabled.
+ *
  * Returns: 1 if domain is a public suffix, 0 if not.
  *
  * Since: 0.1
  */
 int psl_is_public_suffix2(const psl_ctx_t *psl, const char *domain, int type)
 {
-	if (!psl || !domain)
+	if (!psl || !domain || !domain_length_ok(domain))
 		return 1;
 
 	return is_public_suffix(psl, domain, type);
@@ -1101,6 +1163,10 @@ int psl_is_public_suffix2(const psl_ctx_t *psl, const char *domain, int type)
  * @psl is a context returned by either psl_load_file(), psl_load_fp() or
  * psl_builtin().
  *
+ * Labels longer than 63 bytes and names longer than 253 bytes (4 times that for
+ * non-ASCII names) are rejected as invalid, unless the library was built with
+ * the length checks disabled.
+ *
  * Returns: Pointer to longest public suffix part of @domain or %NULL if @domain
  * does not contain a public suffix (or if @psl is %NULL).
  *
@@ -1111,7 +1177,7 @@ const char *psl_unregistrable_domain(const psl_ctx_t *psl, const char *domain)
 	int nlabels = 0;
 	const char *p;
 
-	if (!psl || !domain)
+	if (!psl || !domain || !domain_length_ok(domain))
 		return NULL;
 
 	/*
@@ -1155,6 +1221,10 @@ const char *psl_unregistrable_domain(const psl_ctx_t *psl, const char *domain)
  * @psl is a context returned by either psl_load_file(), psl_load_fp() or
  * psl_builtin().
  *
+ * Labels longer than 63 bytes and names longer than 253 bytes (4 times that for
+ * non-ASCII names) are rejected as invalid, unless the library was built with
+ * the length checks disabled.
+ *
  * Returns: Pointer to shortest private suffix part of @domain or %NULL if @domain
  * does not contain a private suffix (or if @psl is %NULL).
  *
@@ -1165,7 +1235,7 @@ const char *psl_registrable_domain(const psl_ctx_t *psl, const char *domain)
 	const char *p, *regdom = NULL;
 	int nlabels = 0;
 
-	if (!psl || !domain || *domain == '.')
+	if (!psl || !domain || *domain == '.' || !domain_length_ok(domain))
 		return NULL;
 
 	/*
@@ -1786,6 +1856,10 @@ static int isip(const char *hostname)
  * 2. Cookie domain 'his.name' would be acceptable for hostname 'remember.his.name',
  *  but NOT for 'forgot.his.name' since 'forgot.his.name' is a public suffix.
  *
+ * Labels longer than 63 bytes and names longer than 253 bytes (4 times that for
+ * non-ASCII names) are rejected as invalid, unless the library was built with
+ * the length checks disabled.
+ *
  * Returns: 1 if acceptable, 0 if not acceptable.
  *
  * Since: 0.1
@@ -1796,6 +1870,9 @@ int psl_is_cookie_domain_acceptable(const psl_ctx_t *psl, const char *hostname, 
 	size_t hostname_length, cookie_domain_length;
 
 	if (!psl || !hostname || !cookie_domain)
+		return 0;
+
+	if (!domain_length_ok(hostname) || !domain_length_ok(cookie_domain))
 		return 0;
 
 	while (*cookie_domain == '.')
