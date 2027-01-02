@@ -1224,6 +1224,36 @@ psl_ctx_t *psl_load_file(const char *fname)
 	return psl;
 }
 
+/*
+ * fgets() does not report how many bytes it read, and the PSL parser below
+ * uses C string functions, so an embedded NUL byte looks like the end of
+ * the chunk. A line like "foo.com \0junk" is then mistaken for a truncated
+ * line and the following line is skipped as its continuation, silently
+ * dropping a rule. Pre-fill buf with a sentinel byte so that the
+ * terminating NUL written by fgets() can be told apart from an embedded
+ * one, and report the latter via @embedded_nul instead of returning it.
+ */
+static char *psl_fgets(char *buf, int size, FILE *fp, int *embedded_nul)
+{
+	int it;
+
+	memset(buf, 1, size);
+
+	if (!fgets(buf, size, fp))
+		return NULL;
+
+	/* the terminating NUL is the first non-sentinel byte from the end */
+	for (it = size - 1; it > 0 && buf[it] == 1; it--)
+		;
+
+	if (memchr(buf, '\0', it)) {
+		*embedded_nul = 1;
+		return NULL;
+	}
+
+	return buf;
+}
+
 /**
  * psl_load_fp:
  * @fp: %FILE pointer
@@ -1242,7 +1272,7 @@ psl_ctx_t *psl_load_fp(FILE *fp)
 	psl_ctx_t *psl;
 	psl_entry_t suffix, *suffixp;
 	char buf[256], *linep, *p;
-	int type = 0, is_dafsa, truncated, skip = 0;
+	int type = 0, is_dafsa, truncated, skip = 0, embedded_nul = 0;
 	psl_idna_t *idna;
 
 	if (!fp)
@@ -1252,7 +1282,7 @@ psl_ctx_t *psl_load_fp(FILE *fp)
 		return NULL;
 
 	/* read first line to allow ASCII / DAFSA detection */
-	if (!(linep = fgets(buf, sizeof(buf) - 1, fp)))
+	if (!(linep = psl_fgets(buf, sizeof(buf) - 1, fp, &embedded_nul)))
 		goto fail;
 
 	is_dafsa = strlen(buf) == 16 && !strncmp(buf, ".DAFSA@PSL_", 11);
@@ -1374,7 +1404,13 @@ psl_ctx_t *psl_load_fp(FILE *fp)
 				add_punycode_if_needed(idna, psl->suffixes, suffixp);
 			}
 		}
-	} while ((linep = fgets(buf, sizeof(buf), fp)));
+	} while ((linep = psl_fgets(buf, sizeof(buf), fp, &embedded_nul)));
+
+	if (embedded_nul) {
+		/* a NUL byte in the PSL data, the rules read so far may be incomplete */
+		psl_idna_close(idna);
+		goto fail;
+	}
 
 	vector_sort(psl->suffixes);
 	suffix_merge_duplicates(psl->suffixes);

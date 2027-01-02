@@ -230,6 +230,54 @@ static void test_psl_long_rule(void)
 		ok++;
 }
 
+/* a NUL byte in the PSL data makes psl_load_fp() fail, instead of
+ * silently dropping the rule on the following line */
+static void test_psl_embedded_nul(void)
+{
+	static const char data1[] = "tst\nfoo.tst \0junk\nbar.tst\n"; /* NUL behind a rule */
+	static const char data2[] = "tst\n// comment\0junk\nbar.tst\n"; /* NUL in a comment */
+	static const char data3[] = "tst\nfoo.tst\0junk\nbar.tst\n"; /* NUL inside a rule */
+	static const struct {
+		const char *data;
+		size_t length;
+	} test_data[] = {
+		{ data1, sizeof(data1) - 1 },
+		{ data2, sizeof(data2) - 1 },
+		{ data3, sizeof(data3) - 1 },
+	};
+	unsigned it;
+
+	for (it = 0; it < countof(test_data); it++) {
+		psl_ctx_t *psl;
+		FILE *fp = tmpfile();
+
+		if (!fp) {
+			printf("tmpfile() failed\n");
+			failed++;
+			return;
+		}
+
+		if (fwrite(test_data[it].data, 1, test_data[it].length, fp) != test_data[it].length) {
+			printf("fwrite() failed\n");
+			failed++;
+			fclose(fp);
+			return;
+		}
+
+		rewind(fp);
+		psl = psl_load_fp(fp);
+
+		fclose(fp);
+
+		if (psl) {
+			printf("psl_load_fp() accepted PSL data with an embedded NUL byte (%u)\n", it);
+			failed++;
+			psl_free(psl);
+		} else
+			ok++;
+	}
+}
+
 static void test_psl_long_lines(void)
 {
 	static const struct test_data {
@@ -386,6 +434,7 @@ int main(int argc, const char * const *argv)
 	test_psl_duplicates();
 	test_psl_long_lines();
 	test_psl_long_rule();
+	test_psl_embedded_nul();
 	test_psl_dafsa_utf8_marker();
 
 	if (failed) {
